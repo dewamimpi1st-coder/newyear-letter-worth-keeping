@@ -36,46 +36,79 @@ PARAGRAPHS = [
 SIGN_OFF = "From Daniel, Year 9 (the one by the window)"
 
 
+def blank_separated(blocks):
+    """Join text blocks with exactly one empty line between each pair."""
+    joined = ""
+    index = 0
+    while index < len(blocks):
+        if index > 0:
+            joined += "\n\n"
+        joined += blocks[index]
+        index += 1
+    return joined
+
+
 def build_letter():
     """Assemble the greeting, paragraphs and sign-off into one letter."""
-    lines = [GREETING, ""]
-    for paragraph in PARAGRAPHS:
-        lines.append(paragraph)
-        lines.append("")
-    lines.append(SIGN_OFF)
-    return "\n".join(lines) + "\n"
+    blocks = [GREETING]
+    blocks.extend(PARAGRAPHS)
+    blocks.append(SIGN_OFF)
+    return blank_separated(blocks) + "\n"
+
+
+MIN_CHARS = 1
+MAX_CHARS = 1000
 
 
 def check_gate(text):
     """Mirror the bounty gate: UTF-8 text of 1 to 1000 characters."""
-    if not text.strip():
-        raise ValueError("letter is only white space")
     count = len(text)
-    if count < 1 or count > 1000:
-        raise ValueError(f"letter is {count} characters, outside 1..1000")
-    text.encode("utf-8")
+    problems = []
+    if text.strip() == "":
+        problems.append("letter is only white space")
+    if not MIN_CHARS <= count <= MAX_CHARS:
+        problems.append(f"letter is {count} characters, outside 1..1000")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("letter is not encodable as UTF-8")
+    if problems:
+        raise ValueError("; ".join(problems))
     return count
+
+
+DEFAULT_OUTPUT = "/output/entry.txt"
 
 
 def output_path():
     """Where the grader reads the entry, overridable for local runs."""
-    override = os.environ.get("ENTRY_OUTPUT")
-    if override:
-        return override
-    return "/output/entry.txt"
+    return os.environ.get("ENTRY_OUTPUT") or DEFAULT_OUTPUT
+
+
+def ensure_folder(path):
+    """Create the parent folder of path when it has one."""
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    return folder
 
 
 def write_letter(path, text):
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+    ensure_folder(path)
+    handle = open(path, "w", encoding="utf-8", newline="\n")
+    try:
         handle.write(text)
+    finally:
+        handle.close()
 
 
 def main():
     letter = build_letter()
-    count = check_gate(letter)
+    try:
+        count = check_gate(letter)
+    except ValueError as error:
+        print(f"gate check failed: {error}", file=sys.stderr)
+        return 1
     path = output_path()
     write_letter(path, letter)
     print(f"wrote {count} characters to {path}")
